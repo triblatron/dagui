@@ -97,31 +97,8 @@ public:
         _log = new dagbase::TransactionLog();
         _log->setStr(_recordStr);
         _cmdSys.setLog(_log);
-        _cmdSys.registerDispatch(dag::NodeEditorCommand::COMMAND_NOP, dag::NodeEditorCommand::COMMAND_ATTACH_SCRIPT+1, &dag::NodeEditorCommand::dispatch);
-        registerCommand(dag::NodeEditorCommand::COMMAND_NOP);
-        registerCommand(dag::NodeEditorCommand::COMMAND_CREATE_NODE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_CONNECT);
-        registerCommand(dag::NodeEditorCommand::COMMAND_DISCONNECT);
-        registerCommand(dag::NodeEditorCommand::COMMAND_SELECT);
-        registerCommand(dag::NodeEditorCommand::COMMAND_CREATE_CHILD);
-        registerCommand(dag::NodeEditorCommand::COMMAND_SET_ACTIVE_GRAPH);
-        registerCommand(dag::NodeEditorCommand::COMMAND_DELETE_NODE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_COPY_NODE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_COMPARE_NODES);
-        registerCommand(dag::NodeEditorCommand::COMMAND_CREATE_TEMPLATE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_BROWSE_DOWN);
-        registerCommand(dag::NodeEditorCommand::COMMAND_BROWSE_UP);
-        registerCommand(dag::NodeEditorCommand::COMMAND_SET_POSITION);
-        registerCommand(dag::NodeEditorCommand::COMMAND_SERIALISE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_DESERIALISE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_TOPO_SORT);
-        registerCommand(dag::NodeEditorCommand::COMMAND_ADD_PORT);
-        registerCommand(dag::NodeEditorCommand::COMMAND_DELETE_PORT);
-        registerCommand(dag::NodeEditorCommand::COMMAND_SET_PORT_VALUE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_SET_NODE_ACTIVE);
-        registerCommand(dag::NodeEditorCommand::COMMAND_EVALUATE_GRAPH);
-        registerCommand(dag::NodeEditorCommand::COMMAND_LOAD_SCRIPTS);
-        registerCommand(dag::NodeEditorCommand::COMMAND_ATTACH_SCRIPT);
+        dag::NodeEditorCommand::registerDispatch(_cmdSys);
+        dag::NodeEditorCommand::registerCommands(_cmdSys, &nodeEditor_);
     }
 
     void registerCommand(dag::NodeEditorCommand::Command cmd)
