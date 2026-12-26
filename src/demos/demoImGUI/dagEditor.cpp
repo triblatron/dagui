@@ -6,7 +6,10 @@
 #include "NodeEditorLive.h"
 #include "io/StreamFactory.h"
 #include "io/OutputStream.h"
-
+#include "core/TransactionLog.h"
+#include "core/CommandSystem.h"
+#include "io/BackingStore.h"
+#include "NodeEditorCommand.h"
 #include "node_editor.h"
 
 #include <imnodes.h>
@@ -17,8 +20,8 @@
 #include <algorithm>
 #include <cassert>
 #include <vector>
+#include <iostream>
 
-#include "io/BackingStore.h"
 
 namespace example
 {
@@ -81,11 +84,52 @@ namespace propertyeditor
 
 class DagNodeEditor
 {
+private:
+    std::ofstream* _recordStr{nullptr};
+    dagbase::TransactionLog* _log{nullptr};
 public:
+
     DagNodeEditor()
         : root_node_id_(-1),
           minimap_location_(ImNodesMiniMapLocation_BottomRight)
     {
+        _recordStr = new std::ofstream("scratch/demoImGUI_log.lua");
+        _log = new dagbase::TransactionLog();
+        _log->setStr(_recordStr);
+        _cmdSys.setLog(_log);
+        _cmdSys.registerDispatch(dag::NodeEditorCommand::COMMAND_NOP, dag::NodeEditorCommand::COMMAND_ATTACH_SCRIPT+1, &dag::NodeEditorCommand::dispatch);
+        registerCommand(dag::NodeEditorCommand::COMMAND_NOP);
+        registerCommand(dag::NodeEditorCommand::COMMAND_CREATE_NODE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_CONNECT);
+        registerCommand(dag::NodeEditorCommand::COMMAND_DISCONNECT);
+        registerCommand(dag::NodeEditorCommand::COMMAND_SELECT);
+        registerCommand(dag::NodeEditorCommand::COMMAND_CREATE_CHILD);
+        registerCommand(dag::NodeEditorCommand::COMMAND_SET_ACTIVE_GRAPH);
+        registerCommand(dag::NodeEditorCommand::COMMAND_DELETE_NODE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_COPY_NODE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_COMPARE_NODES);
+        registerCommand(dag::NodeEditorCommand::COMMAND_CREATE_TEMPLATE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_BROWSE_DOWN);
+        registerCommand(dag::NodeEditorCommand::COMMAND_BROWSE_UP);
+        registerCommand(dag::NodeEditorCommand::COMMAND_SET_POSITION);
+        registerCommand(dag::NodeEditorCommand::COMMAND_SERIALISE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_DESERIALISE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_TOPO_SORT);
+        registerCommand(dag::NodeEditorCommand::COMMAND_ADD_PORT);
+        registerCommand(dag::NodeEditorCommand::COMMAND_DELETE_PORT);
+        registerCommand(dag::NodeEditorCommand::COMMAND_SET_PORT_VALUE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_SET_NODE_ACTIVE);
+        registerCommand(dag::NodeEditorCommand::COMMAND_EVALUATE_GRAPH);
+        registerCommand(dag::NodeEditorCommand::COMMAND_LOAD_SCRIPTS);
+        registerCommand(dag::NodeEditorCommand::COMMAND_ATTACH_SCRIPT);
+    }
+
+    void registerCommand(dag::NodeEditorCommand::Command cmd)
+    {
+        auto command = new dag::NodeEditorCommand(nullptr);
+        command->setNodeEditor(&nodeEditor_);
+        command->cmd = cmd;
+        auto actualStatus = _cmdSys.registerCommand(cmd, command);
     }
 
     void loadFonts()
@@ -330,7 +374,7 @@ public:
                     ImGui::PushID(i++);
                     if (ImGui::MenuItem(className.c_str()))
                     {
-                        auto status = nodeEditor_.createNode(className, node.name());
+                        auto status = dag::createNode(_cmdSys,className, node.name());
                         if (status.status == dagbase::Status::StatusCode::STATUS_OK)
                         {
                             nodeEditor_.activeGraph()->node(std::get<dagbase::NodeID>(status.result.value()))->setPosition(ImGui::GetMousePos()[0], ImGui::GetMousePos()[1]);
@@ -418,7 +462,7 @@ public:
             int start_attr, end_attr;
             if (ImNodes::IsLinkCreated(&start_attr, &end_attr))
             {
-                nodeEditor_.connect(dagbase::PortID(start_attr), dagbase::PortID(end_attr));
+                dag::connect(_cmdSys, dagbase::PortID(start_attr), dagbase::PortID(end_attr));
             }
         }
 
@@ -428,7 +472,7 @@ public:
             int link_id;
             if (ImNodes::IsLinkDestroyed(&link_id))
             {
-                nodeEditor_.disconnect(dagbase::SignalPathID(link_id));
+                dag::disconnect(_cmdSys, dagbase::SignalPathID(link_id));
             }
         }
 
@@ -441,7 +485,7 @@ public:
                 ImNodes::GetSelectedLinks(selected_links.data());
                 for (const int edge_id : selected_links)
                 {
-                    nodeEditor_.disconnect(dagbase::SignalPathID(edge_id));
+                    dag::disconnect(_cmdSys, dagbase::SignalPathID(edge_id));
                 }
             }
         }
@@ -454,7 +498,7 @@ public:
                 ImNodes::GetSelectedNodes(selected_nodes.data());
                 for (const int node_id : selected_nodes)
                 {
-                    nodeEditor_.deleteNode(dagbase::NodeID(node_id));
+                    dag::deleteNode(_cmdSys, dagbase::NodeID(node_id));
                 }
             }
         }
@@ -466,7 +510,8 @@ public:
             if (ImGui::Button("OK", ImVec2(100.0f, 0.0f)))
             {
                 std::string className = buf;
-                nodeEditor_.createTemplate(className);
+
+                dag::createTemplate(_cmdSys, className);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SetItemDefaultFocus();
@@ -494,41 +539,39 @@ public:
 
         {
             const int num_selected = ImNodes::NumSelectedNodes();
-            if (num_selected > 0)
+            dag::NodeIDArray newSelection;
+            std::vector<int> selected_nodes;
+            if (num_selected>0)
             {
-                std::vector<int> selected_nodes;
                 selected_nodes.resize(static_cast<size_t>(num_selected));
                 ImNodes::GetSelectedNodes(selected_nodes.data());
-                dag::SelectionInterface::Cont a;
-                for (auto node_id : selected_nodes)
-                {
-                    if (auto node = nodeEditor_.activeGraph()->node(dagbase::NodeID(node_id)); node)
-                        a.m.emplace(node);
-                }
-                nodeEditor_.select(dag::NodeEditorInterface::SELECTION_SET, a);
             }
-            else
+            for (auto node_id : selected_nodes)
             {
-                nodeEditor_.selectNone();
+                newSelection.emplace_back(node_id);
+            }
+            if (newSelection != _selection)
+            {
+                dag::select(_cmdSys, dag::NodeEditorInterface::SELECTION_SET, newSelection);
+                _selection = newSelection;
             }
         }
 
         if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ImGui::IsKeyReleased(ImGuiKey_D))
         {
-
             nodeEditor_.activeGraph()->debug();
         }
 
         if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ImGui::IsKeyReleased(ImGuiKey_C))
         {
-            nodeEditor_.copyNodes();
+            dag::copyNode(_cmdSys);
         }
 
         if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ImGui::IsKeyReleased(ImGuiKey_G))
         {
             if (ImNodes::NumSelectedNodes() > 0)
             {
-                auto status = nodeEditor_.createChild();
+                auto status = dag::createChild(_cmdSys);
                 auto nodeId = std::get<dagbase::NodeID>(status.result.value());
                 auto node = nodeEditor_.activeGraph()->node(nodeId);
                 ImVec2 pos;
@@ -546,7 +589,7 @@ public:
             {
                 // Save the positions of all Nodes
                 saveNodePositions();
-                nodeEditor_.browseDown();
+                dag::browseDown(_cmdSys);
                 restoreNodePositions();
             }
         }
@@ -554,7 +597,7 @@ public:
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
         {
             saveNodePositions();
-            nodeEditor_.browseUp();
+            dag::browseUp(_cmdSys);
             // Restore the positions of all nodes
             restoreNodePositions();
         }
@@ -602,6 +645,7 @@ public:
         return interval.count();
     }
 private:
+    dagbase::CommandSystem _cmdSys;
     dagbase::NodeID        root_node_id_;
     ImNodesMiniMapLocation minimap_location_;
     std::chrono::high_resolution_clock::time_point initTick_;
@@ -611,14 +655,11 @@ private:
     ImFont* _boldFont{nullptr};
     std::string _filename;
     bool _restoreNodePositions{false};
+    dag::NodeIDArray _selection;
     dagbase::Status save(const std::string& filename)
     {
-        auto store = dagbase::createBackingStore("FileBackingStore");
-        if (!store)
-            return dagbase::Status{dagbase::Status::STATUS_INTERNAL_ERROR};
-        auto str = dagbase::createOutputStream("TextFormat", *store, filename.c_str());
         dagbase::Lua lua;
-        auto status = nodeEditor_.serialise(dag::NodeEditorLive::SERIALISE_FLAT, *str, lua);
+        auto status = dag::serialise(_cmdSys,filename, dag::NodeEditorLive::SERIALISE_FLAT);
         if (status.status != dagbase::Status::STATUS_OK)
         {
             if (ImGui::BeginPopup("SaveFailure"))
@@ -631,24 +672,12 @@ private:
         {
             _filename = filename;
         }
-        delete str;
-        delete store;
         return status;
     }
 
     dagbase::Status load(const std::string& filename)
     {
-        auto store = dagbase::createBackingStore("FileBackingStore");
-
-        if (!store)
-            return dagbase::Status{dagbase::Status::STATUS_INTERNAL_ERROR};
-
-        auto str = dagbase::createInputStream("TextFormat", *store, filename.c_str());
-
-        if (!str)
-            return dagbase::Status{dagbase::Status::STATUS_INTERNAL_ERROR};
-        dagbase::Lua lua;
-        auto status = nodeEditor_.deserialise(dag::NodeEditorLive::SERIALISE_FLAT, *str, lua);
+        auto status = dag::deserialise(_cmdSys,filename, dag::NodeEditorLive::SERIALISE_FLAT);
         if (status.status == dagbase::Status::STATUS_OK)
         {
             ImNodes::ClearNodeSelection();
