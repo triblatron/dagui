@@ -516,7 +516,7 @@ public:
 
         {
             const int num_selected = ImNodes::NumSelectedNodes();
-            dag::NodeIDArray newSelection;
+            dagbase::NodeIDArray newSelection;
             std::vector<int> selected_nodes;
             if (num_selected>0)
             {
@@ -632,7 +632,7 @@ private:
     ImFont* _boldFont{nullptr};
     std::string _filename;
     bool _restoreNodePositions{false};
-    dag::NodeIDArray _selection;
+    dagbase::NodeIDArray _selection;
     dagbase::Status save(const std::string& filename)
     {
         dagbase::Lua lua;
