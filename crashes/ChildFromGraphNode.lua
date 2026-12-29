@@ -1,0 +1,7 @@
+op(16,2,"/Users/tony/tartings/cuhc++/dagui_install/ChildFromMultipleInternals.txt")
+op(5,1,6)
+op(6)
+op(5,1)
+op(5,1)
+op(9)
+op(15,2,"/Users/tony/tartings/cuhc++/dagui_install/ChildFromGraphNode.txt")
